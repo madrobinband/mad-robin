@@ -245,9 +245,32 @@ const SOCIALS = [
     width: 44px;
     height: 44px;
     padding: 10px;
+    /* Lines up the three lines with the page edge, and stops the header
+       pushing 3px past the screen on narrow phones (which let the page shift sideways). */
+    margin-right: -10px;
     background: none;
     border: none;
     cursor: pointer;
+  }
+
+  /* Narrow phones: the logo, three icons and menu button only just fit,
+     so the icons sit closer together (each still a 36px tap target). */
+  @media (max-width: 420px) {
+    .social-icons {
+      gap: 0;
+    }
+
+    .social-link {
+      width: 36px;
+    }
+  }
+
+  /* The very narrowest phones (e.g. 320px): drop the "Mad Robin" text beside the
+     robin, as there's no room. The link keeps its "Mad Robin — Home" label. */
+  @media (max-width: 359px) {
+    .logo-text {
+      display: none;
+    }
   }
 
   .hamburger-line {
