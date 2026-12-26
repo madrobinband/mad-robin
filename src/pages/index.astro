@@ -131,7 +131,7 @@ const jsonLd = JSON.stringify([
 ---
 
 <PageLayout title={title} description={description}>
-  <script slot="head" type="application/ld+json" set:html={jsonLd} />
+  <script slot="head" type="application/ld+json" set:html={jsonLd.replace(/</g, "\\u003c")} />
 
   <!-- ======== HERO ======== -->
   <section class="hero">

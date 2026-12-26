@@ -169,9 +169,11 @@ const ticketedEvents = allEvents
       if (DEV) {
         data = { orders: structuredClone(SAMPLE_ORDERS) };
       } else {
-        const res = await fetch(
-          `/api/door-list?slug=${encodeURIComponent(currentSlug)}&password=${encodeURIComponent(currentPassword)}`
-        );
+        const res = await fetch("/api/door-list", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slug: currentSlug, password: currentPassword }),
+        });
         data = await res.json();
 
         if (res.status === 401) {

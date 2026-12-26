@@ -36,7 +36,7 @@ const formattedDate = data.date.toLocaleDateString("en-GB", {
   description={data.description}
   noindex={isPast}
 >
-  {jsonLd && <script slot="head" type="application/ld+json" set:html={jsonLd} />}
+  {jsonLd && <script slot="head" type="application/ld+json" set:html={jsonLd.replace(/</g, "\\u003c")} />}
   <section class="event-hero">
     <div class="container container--narrow">
       <a href="/#events" class="back-link">&larr; All events</a>
@@ -197,8 +197,6 @@ const formattedDate = data.date.toLocaleDateString("en-GB", {
     eventSlug: event.id,
     stripeKey,
     tiers: data.tiers,
-    eventTitle: data.title,
-    eventVenue: data.venue,
   }}>
     let stripeInst = null;
     let elementsInst = null;
@@ -316,7 +314,7 @@ const formattedDate = data.date.toLocaleDateString("en-GB", {
         document.querySelectorAll(".tier-row").forEach((row) => {
           const qty = parseInt(row.querySelector(".qty-val").textContent, 10);
           if (qty > 0) {
-            tickets.push({ name: row.dataset.name, quantity: qty, price: parseFloat(row.dataset.price) });
+            tickets.push({ name: row.dataset.name, quantity: qty });
           }
         });
 
@@ -324,12 +322,14 @@ const formattedDate = data.date.toLocaleDateString("en-GB", {
           const res = await fetch("/api/create-checkout", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ event_slug: eventSlug, event_title: eventTitle, event_venue: eventVenue, tickets, buyer_name: name, buyer_email: email }),
+            body: JSON.stringify({ event_slug: eventSlug, tickets, buyer_name: name, buyer_email: email }),
           });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
 
           if (!res.ok) {
-            if (res.status === 409) {
+            if (res.status === 429) {
+              errEl.textContent = "Lots of people are booking right now. Please try again in a minute.";
+            } else if (res.status === 409) {
               errEl.textContent = data.remaining === 0
                 ? "Sorry, this event has just sold out."
                 : `Sorry, only ${data.remaining} ticket${data.remaining === 1 ? "" : "s"} remaining.`;

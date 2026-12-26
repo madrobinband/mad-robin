@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
+import { escapeHtml, getEvent } from "../lib/events.mjs";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
@@ -45,17 +46,41 @@ export const handler = async (event) => {
       return { statusCode: 200, body: JSON.stringify({ received: true }) };
     }
 
-    const { error: updateErr } = await supabase
+    // Only the first delivery of this event flips the order to confirmed.
+    // Stripe can send the same event more than once; later copies update no
+    // rows, so the emails below go out exactly once.
+    const { data: updated, error: updateErr } = await supabase
       .from("orders")
       .update({ status: "confirmed", confirmed_at: new Date().toISOString() })
-      .eq("stripe_payment_intent_id", paymentIntent.id);
+      .eq("stripe_payment_intent_id", paymentIntent.id)
+      .neq("status", "confirmed")
+      .select("id");
 
     if (updateErr) {
       console.error("Failed to confirm order:", updateErr);
       return { statusCode: 500, body: "Failed to update order" };
     }
 
+    if (!updated?.length) {
+      console.log("Order already confirmed, skipping emails:", paymentIntent.id);
+      return { statusCode: 200, body: JSON.stringify({ received: true }) };
+    }
+
     const totalAmount = (paymentIntent.amount / 100).toFixed(2);
+
+    // A buyer can pay after their hold lapsed, and unpaid holds are capped, so
+    // an event can occasionally go over capacity. Warn the band if it does.
+    let overCapacity = null;
+    const capacity = getEvent(order.event_slug)?.capacity;
+    if (capacity) {
+      const { data: rows } = await supabase
+        .from("orders")
+        .select("total_tickets")
+        .eq("event_slug", order.event_slug)
+        .eq("status", "confirmed");
+      const sold = (rows ?? []).reduce((s, o) => s + o.total_tickets, 0);
+      if (sold > capacity) overCapacity = { sold, capacity };
+    }
 
     try {
       await Promise.all([
@@ -64,14 +89,14 @@ export const handler = async (event) => {
           reply_to: "madrobinband@gmail.com",
           to: order.buyer_email,
           subject: `Your tickets — ${order.event_title}`,
-          html: buildEmail({ order, totalAmount }),
+          html: buildEmail({ order: escapeOrder(order), totalAmount }),
         }),
         resend.emails.send({
           from: process.env.FROM_EMAIL,
           reply_to: order.buyer_email,
           to: "madrobinband@gmail.com",
           subject: `🎟 New booking: ${order.event_title}`,
-          html: buildOrganiserEmail({ order, totalAmount }),
+          html: buildOrganiserEmail({ order: escapeOrder(order), totalAmount, overCapacity }),
         }),
       ]);
     } catch (emailErr) {
@@ -82,7 +107,25 @@ export const handler = async (event) => {
   return { statusCode: 200, body: JSON.stringify({ received: true }) };
 };
 
-function buildOrganiserEmail({ order, totalAmount }) {
+// Every text field a buyer could have typed is escaped before it goes into
+// the HTML emails, so a "name" can't inject links or markup.
+function escapeOrder(order) {
+  return {
+    ...order,
+    buyer_name: escapeHtml(order.buyer_name),
+    buyer_email: escapeHtml(order.buyer_email),
+    event_title: escapeHtml(order.event_title),
+    event_venue: escapeHtml(order.event_venue),
+    tickets: (order.tickets ?? []).map((t) => ({
+      ...t,
+      name: escapeHtml(t.name),
+      quantity: Number(t.quantity),
+      price: Number(t.price),
+    })),
+  };
+}
+
+function buildOrganiserEmail({ order, totalAmount, overCapacity }) {
   const ticketLines = order.tickets
     .map((t) => `${t.quantity}× ${t.name} @ £${t.price.toFixed(2)}`)
     .join("<br>");
@@ -93,6 +136,7 @@ function buildOrganiserEmail({ order, totalAmount }) {
 <body style="margin:0;padding:0;background:#f4f4f4;font-family:Arial,sans-serif;">
   <div style="max-width:500px;margin:0 auto;padding:32px 20px;">
     <div style="background:#fff;border-radius:8px;padding:24px;border:1px solid #ddd;">
+      ${overCapacity ? `<p style="margin:0 0 16px;padding:10px;background:#fde8e4;color:#8a1f0f;border-radius:6px;font-size:14px;"><strong>Over capacity:</strong> ${Number(overCapacity.sold)} tickets sold for ${Number(overCapacity.capacity)} places.</p>` : ""}
       <h2 style="margin:0 0 4px;color:#2d3a2d;font-size:18px;">New ticket booking</h2>
       <p style="margin:0 0 20px;color:#5a6b5a;font-size:14px;">${order.event_title} &mdash; ${order.event_venue}</p>
 

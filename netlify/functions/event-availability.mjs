@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { ticketsRemaining } from "../lib/events.mjs";
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -30,30 +31,8 @@ export const handler = async (event) => {
       };
     }
 
-    const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-
-    const [{ data: confirmed }, { data: pending }] = await Promise.all([
-      supabase
-        .from("orders")
-        .select("total_tickets")
-        .eq("event_slug", slug)
-        .eq("status", "confirmed"),
-      supabase
-        .from("orders")
-        .select("total_tickets")
-        .eq("event_slug", slug)
-        .eq("status", "pending")
-        .gte("created_at", thirtyMinsAgo),
-    ]);
-
-    const ticketsSold =
-      [...(confirmed ?? []), ...(pending ?? [])].reduce(
-        (sum, o) => sum + o.total_tickets,
-        0
-      );
-
     const total = inventory.capacity;
-    const remaining = total - ticketsSold;
+    const { remaining } = await ticketsRemaining(supabase, slug, total);
 
     let status;
     if (remaining <= 0) {

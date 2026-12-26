@@ -24,3 +24,6 @@ dist/
 
 # debug
 npm-debug.log*
+
+# generated at build time by scripts/build-event-data.mjs
+netlify/lib/events-data.mjs
