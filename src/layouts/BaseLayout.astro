@@ -53,6 +53,15 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={new URL(ogImage, Astro.site)} />
 
+    <!-- CMS invite, password-reset and confirmation emails link to the site
+         root with a #..._token; only /admin/ loads the login widget, so hand
+         those links over to it. -->
+    <script is:inline>
+      if (/^#(invite|recovery|confirmation|email_change)_token=/.test(location.hash) && !location.pathname.startsWith("/admin")) {
+        location.replace("/admin/" + location.hash);
+      }
+    </script>
+
     <!-- Geo tags -->
     <meta name="geo.region" content="GB-DEV" />
     <meta name="geo.placename" content="Exeter, Devon" />
